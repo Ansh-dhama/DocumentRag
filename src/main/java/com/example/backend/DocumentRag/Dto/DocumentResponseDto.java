@@ -19,5 +19,6 @@ public class DocumentResponseDto {
     private Long fileSize;
     private DocumentStatus documentStatus;
     private Integer chunkSize;
+    private String message;
 
 }

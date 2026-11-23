@@ -13,7 +13,9 @@ import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 
 @Service
@@ -46,6 +48,7 @@ public class DocumentServiceImpl implements DocumentService {
                 .contentType(contentType)
                 .status(DocumentStatus.UPLOADING)
                 .fileSize(file.getSize())
+
                 .build();
 
         // STEP 2: Save immediately and generate UUID
@@ -80,7 +83,37 @@ public class DocumentServiceImpl implements DocumentService {
                 .fileName(fileName)
                 .chunkSize(chunksCreated)
                 .documentStatus(savedMetadata.getStatus())
+                .message(savedMetadata.getContentType())
                 .build();
+    }
+
+    @Override
+    public List<DocumentResponseDto> uploadAndProcessMultiple(List<MultipartFile> files) {
+        List<DocumentResponseDto> documentResponseDtos = new ArrayList<>();
+        for (MultipartFile file : files) {
+            documentResponseDtos.add(uploadAndProcess(file));
+        }
+        return documentResponseDtos;
+    }
+
+    @Override
+    public List<DocumentResponseDto> getAllDocuments() {
+        List<DocumentMetadata> documentMetadata = documentMetadataRepo.findByIdOrderByCreatedAtDesx(id);
+
+        return documentMetadata.stream()
+                .map(this::mapToDto)
+                .toList();
+    }
+    private DocumentResponseDto mapToDto(DocumentMetadata documentMetadata) {
+        return DocumentResponseDto.builder()
+                .message(documentMetadata.getError())
+                .fileName(documentMetadata.getFilename())
+                .uuid(documentMetadata.getId())
+                .fileSize(documentMetadata.getFileSize())
+                .chunkSize(documentMetadata.getTotalChunks())
+                .documentStatus(documentMetadata.getStatus())
+                .build();
+
     }
 
 }
