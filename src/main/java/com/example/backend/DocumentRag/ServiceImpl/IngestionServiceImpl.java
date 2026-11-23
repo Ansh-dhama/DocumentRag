@@ -6,7 +6,7 @@ import com.example.backend.DocumentRag.Entity.DocumentStatus;
 import com.example.backend.DocumentRag.Exception.DocumentException;
 import com.example.backend.DocumentRag.Repo.DocumentMetadataRepo;
 import com.example.backend.DocumentRag.Service.IngestionService;
-import org.apache.xmlbeans.impl.xb.xsdschema.SchemaDocument;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
@@ -14,30 +14,24 @@ import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.stereotype.Service;
 
-import javax.print.Doc;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 @Service
+@RequiredArgsConstructor
 public class IngestionServiceImpl implements IngestionService {
-    private final static Logger logger = LoggerFactory.getLogger(IngestionServiceImpl.class);
+    private static final Logger logger = LoggerFactory.getLogger(IngestionServiceImpl.class);
     private final VectorStore vectorStore;
     private final DocumentMetadataRepo documentMetadataRepo;
     private final AppProperties appProperties;
 
-public IngestionServiceImpl(VectorStore vectorStore, DocumentMetadataRepo documentMetadataRepo, AppProperties appProperties) {
-        this.vectorStore = vectorStore;
-        this.documentMetadataRepo = documentMetadataRepo;
-        this.appProperties = appProperties;
-}
-
     @Override
     public int ingest(DocumentMetadata documentMetadata, List<Document> parseDocs) {
-        logger.info("Ingestion started {}",documentMetadata.getId());
+        logger.info("Ingestion started {}", documentMetadata.getId());
 
-        try{
+        try {
             documentMetadata.setStatus(DocumentStatus.PROCESSING);
             documentMetadata.setTotalPages(parseDocs.size());
 
@@ -66,7 +60,8 @@ public IngestionServiceImpl(VectorStore vectorStore, DocumentMetadataRepo docume
 
             List<Document> enrichedChunks = new ArrayList<>();
 
-            for (Document document : chunks) {
+            for (int i = 0; i < chunks.size(); i++) {
+                Document document = chunks.get(i);
                 Map<String, Object> map = new HashMap<>();
 
                 document.getMetadata().forEach((key, value) -> {
@@ -79,9 +74,10 @@ public IngestionServiceImpl(VectorStore vectorStore, DocumentMetadataRepo docume
                             "Document metadata ID is null. Save metadata before ingestion."
                     );
                 }
-                map.put("documentId", documentMetadata.getId());
+                map.put("documentId", documentMetadata.getId().toString());
                 map.put("filename", documentMetadata.getFilename());
                 map.put("contentType", documentMetadata.getContentType());
+                map.put("chunkIndex", i);
                 Document enrichedDocument =
                         new Document(document.getText(), map);
 
@@ -98,7 +94,7 @@ public IngestionServiceImpl(VectorStore vectorStore, DocumentMetadataRepo docume
             documentMetadataRepo.save(documentMetadata);
 
             return enrichedChunks.size();
-         }catch (Exception e) {
+        } catch (Exception e) {
 
             logger.error(
                     "Document ingestion failed for ID: {}",
@@ -107,7 +103,7 @@ public IngestionServiceImpl(VectorStore vectorStore, DocumentMetadataRepo docume
             );
 
             documentMetadata.setStatus(DocumentStatus.FAILED);
-            documentMetadata.setError("Document indexing failed");
+            documentMetadata.setError("Document indexing failed: " + e.getMessage());
 
             documentMetadataRepo.save(documentMetadata);
 

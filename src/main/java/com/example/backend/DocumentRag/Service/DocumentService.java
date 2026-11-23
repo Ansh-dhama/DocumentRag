@@ -13,4 +13,6 @@ public interface DocumentService {
     List<DocumentResponseDto> uploadAndProcessMultiple(List<MultipartFile> files);
 
     List<DocumentResponseDto> getAllDocuments();
+
+    void deleteById(UUID id);
 }

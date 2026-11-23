@@ -3,33 +3,34 @@ package com.example.backend.DocumentRag.ServiceImpl;
 import com.example.backend.DocumentRag.Dto.DocumentResponseDto;
 import com.example.backend.DocumentRag.Entity.DocumentMetadata;
 import com.example.backend.DocumentRag.Entity.DocumentStatus;
+import com.example.backend.DocumentRag.Exception.DocumentException;
+import com.example.backend.DocumentRag.Exception.ResourseNotFoundException;
 import com.example.backend.DocumentRag.Repo.DocumentMetadataRepo;
 import com.example.backend.DocumentRag.Service.DocumentService;
 import com.example.backend.DocumentRag.Service.IngestionService;
 import com.example.backend.DocumentRag.Service.ParserService;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-
 @Service
+@RequiredArgsConstructor
 public class DocumentServiceImpl implements DocumentService {
 
     private static final Logger logger = LoggerFactory.getLogger(DocumentServiceImpl.class);
     private final DocumentMetadataRepo documentMetadataRepo;
     private final ParserService parserService;
     private final IngestionService ingestionService;
-    public DocumentServiceImpl(DocumentMetadataRepo documentMetadataRepo, DocumentMetadataRepo documentMetadataRepo1, ParserService parserService, IngestionService ingestionService) {
-        this.documentMetadataRepo = documentMetadataRepo1;
-        this.parserService = parserService;
-        this.ingestionService = ingestionService;
-    }
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     public DocumentResponseDto uploadAndProcess(MultipartFile file) {
@@ -48,7 +49,6 @@ public class DocumentServiceImpl implements DocumentService {
                 .contentType(contentType)
                 .status(DocumentStatus.UPLOADING)
                 .fileSize(file.getSize())
-
                 .build();
 
         // STEP 2: Save immediately and generate UUID
@@ -79,11 +79,12 @@ public class DocumentServiceImpl implements DocumentService {
 
         // STEP 7: Return response
         return DocumentResponseDto.builder()
+                .uuid(savedMetadata.getId())
                 .fileSize(file.getSize())
                 .fileName(fileName)
                 .chunkSize(chunksCreated)
                 .documentStatus(savedMetadata.getStatus())
-                .message(savedMetadata.getContentType())
+                .message("Document processed successfully")
                 .build();
     }
 
@@ -98,22 +99,39 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     public List<DocumentResponseDto> getAllDocuments() {
-        List<DocumentMetadata> documentMetadata = documentMetadataRepo.findByIdOrderByCreatedAtDesx(id);
+        List<DocumentMetadata> documentMetadata = documentMetadataRepo.findAllByOrderByCreationAtDesc();
 
         return documentMetadata.stream()
                 .map(this::mapToDto)
                 .toList();
     }
+
+    @Override
+    @Transactional
+    public void deleteById(UUID id) {
+        DocumentMetadata documentMetadata = documentMetadataRepo.findById(id)
+                .orElseThrow(() -> new ResourseNotFoundException("Document not found with ID: " + id));
+
+        try {
+            String deleteQuery = "DELETE FROM vector_store WHERE metadata->>'documentId' = ?";
+            int deletedCount = jdbcTemplate.update(deleteQuery, id.toString());
+            logger.info("Deleted {} vector store chunks for document ID: {}", deletedCount, id);
+            documentMetadataRepo.delete(documentMetadata);
+            logger.info("Deleted document metadata record for ID: {}", id);
+        } catch (Exception e) {
+            logger.error("Failed to delete document with ID {}: {}", id, e.getMessage(), e);
+            throw new DocumentException("Failed to delete document: " + e.getMessage(), e);
+        }
+    }
+
     private DocumentResponseDto mapToDto(DocumentMetadata documentMetadata) {
         return DocumentResponseDto.builder()
-                .message(documentMetadata.getError())
+                .message(documentMetadata.getError() != null ? documentMetadata.getError() : "Success")
                 .fileName(documentMetadata.getFilename())
                 .uuid(documentMetadata.getId())
                 .fileSize(documentMetadata.getFileSize())
                 .chunkSize(documentMetadata.getTotalChunks())
                 .documentStatus(documentMetadata.getStatus())
                 .build();
-
     }
-
 }
