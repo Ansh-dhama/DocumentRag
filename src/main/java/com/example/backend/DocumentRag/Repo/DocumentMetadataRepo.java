@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface DocumentMetadataRepo extends JpaRepository<DocumentMetadata, UUID> {
 
     List<DocumentMetadata> findAllByOrderByCreationAtDesc();
+
+    List<DocumentMetadata> findByUserIdOrderByCreationAtDesc(Long userId);
 }

@@ -5,6 +5,23 @@ export interface ApiResponse<T> {
   timestamp: string;
 }
 
+export interface LoginRequestDto {
+  username: string;
+  password: string;
+}
+
+export interface LoginResponseDto {
+  token: string;
+  username: string;
+  email: string;
+}
+
+export interface UserRequestDto {
+  username: string;
+  password: string;
+  email: string;
+}
+
 export type DocumentStatus = 'UPLOADING' | 'PROCESSING' | 'INDEXED' | 'FAILED';
 
 export interface DocumentResponseDto {

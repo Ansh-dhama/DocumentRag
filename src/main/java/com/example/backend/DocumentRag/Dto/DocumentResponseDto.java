@@ -2,6 +2,7 @@ package com.example.backend.DocumentRag.Dto;
 
 import com.example.backend.DocumentRag.Entity.DocumentStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.persistence.Column;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -33,4 +34,7 @@ public class DocumentResponseDto {
 
     @Schema(description = "Additional information or processing notes", example = "Document processed successfully")
     private String message;
+
+    @Column(nullable = false)
+    private Long userId;
 }

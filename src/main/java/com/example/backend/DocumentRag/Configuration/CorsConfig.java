@@ -19,7 +19,7 @@ public class CorsConfig implements WebMvcConfigurer {
        String[] allowedHeaders = appProperties.getCorsProperties().getAllowedHeaders().split(",");
 
 
-       registry.addMapping("/api/**")
+       registry.addMapping("/**")
                .allowedOrigins(allowedOrigins)
                .allowedMethods(allowedMethods)
                .allowedHeaders(allowedHeaders)

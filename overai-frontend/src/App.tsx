@@ -18,8 +18,12 @@ import {
   Share2, 
   X, 
   FileUp, 
-  AlertCircle
+  AlertCircle,
+  LogIn,
+  LogOut,
+  User
 } from 'lucide-react';
+import { AuthModal } from './components/AuthModal';
 import { 
   getAllDocuments, 
   uploadDocument, 
@@ -36,6 +40,11 @@ import type {
 export default function App() {
   // Navigation tabs: 'chat' | 'search' | 'chunks'
   const [activeTab, setActiveTab] = useState<'chat' | 'search' | 'chunks'>('chat');
+  const [currentUser, setCurrentUser] = useState<{ username: string; email: string } | null>(() => {
+    const saved = localStorage.getItem('user');
+    return saved ? JSON.parse(saved) : null;
+  });
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   // Documents state
@@ -71,6 +80,13 @@ export default function App() {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3500);
   }, []);
+
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setCurrentUser(null);
+    showToast('Logged out successfully');
+  };
 
   // Fetch Documents
   const fetchDocs = useCallback(async () => {
@@ -335,8 +351,53 @@ export default function App() {
           </button>
         </div>
 
-        {/* Right: Upload action */}
-        <div>
+        {/* Right: User status & Upload action */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {currentUser ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                background: '#F1F5F9',
+                padding: '4px 10px',
+                borderRadius: 8,
+                fontSize: 12,
+                color: '#334155'
+              }}>
+                <User size={13} color="#6366F1" />
+                <span style={{ fontWeight: 600 }}>{currentUser.username}</span>
+              </div>
+              <button
+                className="btn-icon danger"
+                onClick={handleLogout}
+                title="Sign Out"
+                style={{ padding: '6px' }}
+              >
+                <LogOut size={15} />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setAuthModalOpen(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '6px 12px',
+                borderRadius: 8,
+                border: '1px solid #CBD5E1',
+                background: '#FFFFFF',
+                color: '#334155',
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <LogIn size={14} /> Sign In
+            </button>
+          )}
+
           <button 
             className="btn btn-primary"
             onClick={() => setUploadModalOpen(true)}
@@ -1205,6 +1266,17 @@ export default function App() {
         </div>
       )}
 
+
+      {/* Authentication Modal */}
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthSuccess={(user) => {
+          setCurrentUser(user);
+          showToast('Welcome, ' + user.username + '!');
+          fetchDocs();
+        }}
+      />
     </div>
   );
 }

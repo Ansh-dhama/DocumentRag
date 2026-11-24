@@ -78,6 +78,7 @@ public class IngestionServiceImpl implements IngestionService {
                 map.put("filename", documentMetadata.getFilename());
                 map.put("contentType", documentMetadata.getContentType());
                 map.put("chunkIndex", i);
+                map.put("userId",documentMetadata.getUser().getId());
                 Document enrichedDocument =
                         new Document(document.getText(), map);
 
