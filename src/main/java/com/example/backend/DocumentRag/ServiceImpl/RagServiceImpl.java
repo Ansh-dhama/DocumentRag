@@ -6,20 +6,27 @@ import com.example.backend.DocumentRag.Dto.ChatResponseDto;
 import com.example.backend.DocumentRag.Dto.CitationDto;
 import com.example.backend.DocumentRag.Dto.SerachRequestDto;
 import com.example.backend.DocumentRag.Dto.SerachResultDto;
+import com.example.backend.DocumentRag.Entity.Conversation;
+import com.example.backend.DocumentRag.Entity.User;
+import com.example.backend.DocumentRag.Exception.DocumentException;
+import com.example.backend.DocumentRag.Repo.ConversationRepo;
 import com.example.backend.DocumentRag.Service.RagService;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -30,23 +37,31 @@ import java.util.stream.Collectors;
 public class RagServiceImpl implements RagService {
 
     private static final Logger logger = LoggerFactory.getLogger(RagServiceImpl.class);
+    private static final String NO_SOURCES_MARKER = "[[NO_SOURCES]]";
+
+    private final ConversationRepo conversationRepo;
     private final AppProperties appProperties;
     private final VectorStore vectorStore;
     private final ChatClient chatClient;
 
-    public RagServiceImpl(AppProperties appProperties, VectorStore vectorStore, @Qualifier("googleAi") ChatClient chatClient) {
+    public RagServiceImpl(ConversationRepo conversationRepo,
+                          AppProperties appProperties,
+                          VectorStore vectorStore,
+                          @Qualifier("openAi") ChatClient chatClient) {
+        this.conversationRepo = conversationRepo;
         this.appProperties = appProperties;
         this.vectorStore = vectorStore;
         this.chatClient = chatClient;
     }
 
     @Override
-    public SerachResultDto serachSimilarChunks(SerachRequestDto requestDto) {
+    public SerachResultDto serachSimilarChunks(SerachRequestDto requestDto, User user) {
         List<Document> matchedDocs = retrivalRelevantDocuments(
                 requestDto.getQuery(),
                 requestDto.getSimilaritySearch(),
                 requestDto.getDocumentId(),
-                requestDto.getTopK()
+                requestDto.getTopK(),
+                user
         );
 
         List<CitationDto> citations = matchedDocs.stream()
@@ -61,78 +76,129 @@ public class RagServiceImpl implements RagService {
     }
 
     @Override
-    public ChatResponseDto askQuestion(ChatRequestDto requestDto) {
+    public ChatResponseDto askQuestion(ChatRequestDto requestDto, User user) {
         long startTime = System.currentTimeMillis();
         logger.info("Processing query : {}", requestDto.getQuestion());
 
-        List<Document> similarDocument = this.retrivalRelevantDocuments(
+        List<Document> similarDocument = retrivalRelevantDocuments(
                 requestDto.getQuestion(),
                 requestDto.getMinSimilarity(),
                 requestDto.getDocumentId(),
-                requestDto.getTopK()
+                requestDto.getTopK(),
+                user
         );
 
         List<CitationDto> citationDtos = similarDocument.stream().map(this::mapToCitation).toList();
 
         String contextText = buildContextString(similarDocument);
+        String systemPrompt = buildSystemPrompt(contextText, !similarDocument.isEmpty(), true);
 
-        String prompt = buildPrompt(requestDto.getQuestion(), contextText);
+        String conversationId = resolveConversationId(requestDto);
+        ensureConversationAndUser(conversationId, user);
 
-        String answer = chatClient.prompt().user(prompt).call().content();
+        String answer = chatClient.prompt()
+                .system(systemPrompt)
+                .user(requestDto.getQuestion())
+                .advisors(adv -> adv.param(ChatMemory.CONVERSATION_ID, conversationId))
+                .call()
+                .content();
+
         long timeTaken = System.currentTimeMillis() - startTime;
+
+        boolean noSourcesUsed = answer != null && answer.contains(NO_SOURCES_MARKER);
+        if (answer != null) {
+            answer = answer.replace(NO_SOURCES_MARKER, "").trim();
+        }
+        List<CitationDto> finalCitations = noSourcesUsed ? Collections.emptyList() : citationDtos;
 
         return ChatResponseDto.builder()
                 .answer(answer)
-                .citation(citationDtos)
-                .conversationId(requestDto.getConversationId() != null ? requestDto.getConversationId() : UUID.randomUUID().toString())
+                .citation(finalCitations)
+                .conversationId(conversationId)
                 .responseTime(timeTaken)
                 .build();
     }
 
     @Override
-    public Flux<String> streamQuestionAnswer(ChatRequestDto requestDto) {
+    public Flux<String> streamQuestionAnswer(ChatRequestDto requestDto, User user) {
         logger.info("Processing query using stream: {}", requestDto.getQuestion());
 
-        List<Document> similarDocument = this.retrivalRelevantDocuments(
+        List<Document> similarDocument = retrivalRelevantDocuments(
                 requestDto.getQuestion(),
                 requestDto.getMinSimilarity(),
                 requestDto.getDocumentId(),
-                requestDto.getTopK()
+                requestDto.getTopK(),
+                user
         );
 
         String contextText = buildContextString(similarDocument);
+        String systemPrompt = buildSystemPrompt(contextText, !similarDocument.isEmpty(), false);
 
-        String prompt = buildPrompt(requestDto.getQuestion(), contextText);
+        String conversationId = resolveConversationId(requestDto);
+        ensureConversationAndUser(conversationId, user);
 
-        return chatClient.prompt().user(prompt).stream().content();
+        return chatClient.prompt()
+                .system(systemPrompt)
+                .user(requestDto.getQuestion())
+                .advisors(adv -> adv.param(ChatMemory.CONVERSATION_ID, conversationId))
+                .stream()
+                .content();
     }
 
-    private String buildPrompt(@NotNull(message = "pls ask the question") String question, String contextText) {
-        if (contextText != null && !contextText.isBlank()) {
+    private String resolveConversationId(ChatRequestDto requestDto) {
+        String requestedId = requestDto.getConversationId();
+        return (requestedId != null && !requestedId.isBlank())
+                ? requestedId.trim()
+                : UUID.randomUUID().toString();
+    }
+
+    private void ensureConversationAndUser(String conversationId, User user) {
+        Conversation existing = conversationRepo.findById(conversationId).orElse(null);
+        if (existing != null) {
+            if (!existing.getUser().getId().equals(user.getId())) {
+                throw new AccessDeniedException("Access denied to conversation");
+            }
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        conversationRepo.save(Conversation.builder()
+                .conversationId(conversationId)
+                .user(user)
+                .title("New conversation")
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+    }
+
+    private String buildSystemPrompt(String contextText, boolean hasContext, boolean includeSourceMarker) {
+        if (hasContext && contextText != null && !contextText.isBlank()) {
+            String markerRule = includeSourceMarker
+                    ? "\n- If the user message is purely a greeting or completely unrelated to the document context, append " + NO_SOURCES_MARKER + " at the very end."
+                    : "";
             return String.format(
                     """
+                    You are a helpful, concise AI assistant.
+                    Answer naturally and directly using the retrieved document context below.
+
                     Document context:
                     ----------------
                     %s
-                    
                     ----------------
-                    
-                    user messege /Question: %s
-                    
-                    Instruction: 
-                    - If the user question relates to the document context above, prioritize answering using that context.
-                    - If the user is asking a general question, greeting, or discussing topics beyond the document context, respond helpfully and conversationally using your general knowledge while weaving in relevant document facts if applicable.
-                    """
-                    , contextText, question);
+
+                    Rules:
+                    - Keep answers clear, concise, and grounded in the context above when the question relates to the user's documents.
+                    - Do not fabricate details from documents that aren't in the context.
+                    - For greetings or general questions unrelated to the documents, reply naturally.%s
+                    """,
+                    contextText, markerRule);
         } else {
-            return String.format(
-                    """
-                    user messege /Question: %s
-                    
-                    Instruction: 
-                    - If the user is asking a general question, greeting, or discussing topics beyond the document context, respond helpfully and conversationally using your general knowledge.
-                    """
-                    , question);
+            return """
+                    You are a helpful, concise AI assistant.
+                    No matching document excerpts were retrieved for this query.
+                    Rules:
+                    - If the user is asking about their uploaded documents, briefly let them know no matching section was found.
+                    - If it is a general question or greeting, answer naturally and concisely.
+                    """;
         }
     }
 
@@ -145,7 +211,6 @@ public class RagServiceImpl implements RagService {
                     Object page = doc.getMetadata().getOrDefault("pageNumber",
                             doc.getMetadata().getOrDefault("page_number",
                                     doc.getMetadata().getOrDefault("pageIndex", "N/A")));
-
                     return String.format("[%s (Page %s)]:\n%s", fileName, page, doc.getText());
                 })
                 .collect(Collectors.joining("\n\n---\n\n"));
@@ -157,11 +222,7 @@ public class RagServiceImpl implements RagService {
         Object docIdObj = metadata.get("documentId");
         if (docIdObj != null) {
             try {
-                if (docIdObj instanceof UUID u) {
-                    id = u;
-                } else {
-                    id = UUID.fromString(docIdObj.toString());
-                }
+                id = docIdObj instanceof UUID u ? u : UUID.fromString(docIdObj.toString());
             } catch (IllegalArgumentException e) {
                 logger.warn("Could not parse UUID from documentId: {}", docIdObj);
             }
@@ -169,17 +230,13 @@ public class RagServiceImpl implements RagService {
 
         Integer chunkIndex = null;
         Object chunkIdxObj = metadata.get("chunkIndex");
-        if (chunkIdxObj instanceof Number n) {
-            chunkIndex = n.intValue();
-        }
+        if (chunkIdxObj instanceof Number n) chunkIndex = n.intValue();
 
         Integer pageNumber = null;
         Object pageObj = metadata.get("pageNumber");
         if (pageObj == null) pageObj = metadata.get("page_number");
         if (pageObj == null) pageObj = metadata.get("pageIndex");
-        if (pageObj instanceof Number n) {
-            pageNumber = n.intValue();
-        }
+        if (pageObj instanceof Number n) pageNumber = n.intValue();
 
         Double score = doc.getScore();
         if (score == null && metadata.get("score") instanceof Number n) {
@@ -199,9 +256,21 @@ public class RagServiceImpl implements RagService {
                 .build();
     }
 
-    private List<Document> retrivalRelevantDocuments(@NotBlank(message = "Query could not be null") String query, Double similaritySearch, UUID documentId, Integer topK) {
+    private List<Document> retrivalRelevantDocuments(
+            @NotBlank(message = "Query could not be null") String query,
+            Double similaritySearch,
+            UUID documentId,
+            Integer topK,
+            User user) {
+
+        if (user == null || user.getId() == null) {
+            throw new AccessDeniedException("User authentication required for retrieval");
+        }
+
         int effectiveTopk = (topK != null) ? topK : appProperties.getRagProperties().getTopK();
-        double effectiveSimilarity = (similaritySearch != null) ? similaritySearch : appProperties.getRagProperties().getSimilarityThreshold();
+        double effectiveSimilarity = (similaritySearch != null)
+                ? similaritySearch
+                : appProperties.getRagProperties().getSimilarityThreshold();
 
         var searchRequestBuilder = SearchRequest.builder()
                 .query(query)
@@ -210,17 +279,30 @@ public class RagServiceImpl implements RagService {
         if (effectiveSimilarity > 0.0) {
             searchRequestBuilder.similarityThreshold(effectiveSimilarity);
         }
+
+        FilterExpressionBuilder b = new FilterExpressionBuilder();
+        Filter.Expression filterExpr;
         if (documentId != null) {
-            FilterExpressionBuilder builder = new FilterExpressionBuilder();
-            searchRequestBuilder.filterExpression(builder.eq("documentId", documentId.toString()).build());
+            filterExpr = b.and(
+                    b.eq("documentId", documentId.toString()),
+                    b.eq("userId", user.getId())
+            ).build();
+        } else {
+            filterExpr = b.eq("userId", user.getId()).build();
         }
+        searchRequestBuilder.filterExpression(filterExpr);
+
+        logger.info("Searching vectors – userId={}, documentId={}, topK={}, threshold={}",
+                user.getId(), documentId, effectiveTopk, effectiveSimilarity);
+
         try {
             List<Document> documents = vectorStore.similaritySearch(searchRequestBuilder.build());
             logger.info("Retrieved {} documents", documents.size());
             return documents;
         } catch (Exception ex) {
-            logger.error("Similarity search failed", ex);
-            return Collections.emptyList();
+            logger.error("Similarity search failed – userId={}, query='{}': {}",
+                    user.getId(), query, ex.getMessage(), ex);
+            throw new DocumentException("Failed to retrieve relevant documents: " + ex.getMessage(), ex);
         }
     }
 }

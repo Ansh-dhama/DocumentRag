@@ -2,10 +2,7 @@ package com.example.backend.DocumentRag.Entity;
 
 
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
@@ -16,7 +13,7 @@ import java.util.UUID;
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
-@Table(name ="DocumentMetadata")
+@Table(name ="document_metadata")
 public class DocumentMetadata {
 
     @Id
@@ -35,7 +32,7 @@ public class DocumentMetadata {
     @Column(nullable = false)
     private DocumentStatus status;
 
-    @Column(nullable = true)
+    @Column(nullable = true, columnDefinition = "TEXT")
     private String error;
 
     @Builder.Default
@@ -45,6 +42,8 @@ public class DocumentMetadata {
     @UpdateTimestamp
     private Instant updateAt;
 
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id",nullable = false)
     private User user;

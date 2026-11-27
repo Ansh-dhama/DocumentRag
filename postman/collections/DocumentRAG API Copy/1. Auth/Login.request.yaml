@@ -1,0 +1,25 @@
+$kind: http-request
+description: Login and receive JWT token. The token is automatically saved to the `token` collection variable and used in all protected requests.
+url: "{{base_url}}/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "username": "john_doe",
+      "password": "SecurePass@123"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      var json = pm.response.json();
+      if (json && json.data && json.data.token) {
+          pm.collectionVariables.set('token', json.data.token);
+          console.log('✅ Token saved:', json.data.token);
+      } else {
+          console.log('❌ Token not found in response');
+      }
+    language: text/javascript
+order: 2000

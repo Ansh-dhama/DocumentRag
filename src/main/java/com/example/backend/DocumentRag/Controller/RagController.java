@@ -5,6 +5,7 @@ import com.example.backend.DocumentRag.Dto.ChatRequestDto;
 import com.example.backend.DocumentRag.Dto.ChatResponseDto;
 import com.example.backend.DocumentRag.Dto.SerachRequestDto;
 import com.example.backend.DocumentRag.Dto.SerachResultDto;
+import com.example.backend.DocumentRag.Entity.User;
 import com.example.backend.DocumentRag.Service.RagService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -12,9 +13,11 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Flux;
 
+import java.nio.file.AccessDeniedException;
 import java.time.Instant;
 
 @RestController
@@ -31,9 +34,10 @@ public class RagController {
     )
     @PostMapping("/search")
     public ResponseEntity<ApiResponse<SerachResultDto>> searchSimilarChunks(
-            @Valid @RequestBody SerachRequestDto searchRequestDto
+            @Valid @RequestBody SerachRequestDto searchRequestDto , Authentication authentication
     ) {
-        SerachResultDto result = ragService.serachSimilarChunks(searchRequestDto);
+        User user = (User) authentication.getPrincipal();
+        SerachResultDto result = ragService.serachSimilarChunks(searchRequestDto , user);
         return ResponseEntity.ok(ApiResponse.<SerachResultDto>builder()
                 .success(true)
                 .message("Search completed successfully")
@@ -48,9 +52,11 @@ public class RagController {
     )
     @PostMapping("/chat")
     public ResponseEntity<ApiResponse<ChatResponseDto>> askQuestion(
-            @Valid @RequestBody ChatRequestDto chatRequestDto
+            @Valid @RequestBody ChatRequestDto chatRequestDto,  Authentication authentication
     ) {
-        ChatResponseDto response = ragService.askQuestion(chatRequestDto);
+        User user = (User) authentication.getPrincipal();
+
+        ChatResponseDto response = ragService.askQuestion(chatRequestDto ,user);
         return ResponseEntity.ok(ApiResponse.<ChatResponseDto>builder()
                 .success(true)
                 .message("Answer generated successfully")
@@ -65,8 +71,10 @@ public class RagController {
     )
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<String> streamQuestionAnswer(
-            @Valid @RequestBody ChatRequestDto chatRequestDto
-    ) {
-        return ragService.streamQuestionAnswer(chatRequestDto);
+            @Valid @RequestBody ChatRequestDto chatRequestDto , Authentication authentication
+    ) throws AccessDeniedException {
+        User user = (User) authentication.getPrincipal();
+
+        return ragService.streamQuestionAnswer(chatRequestDto ,user);
     }
 }

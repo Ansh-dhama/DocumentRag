@@ -1,0 +1,12 @@
+$kind: http-request
+description: |-
+  Delete a document and all its vector embeddings by UUID.
+
+  The `document_id` variable is auto-filled when you use the Upload Single Document endpoint.
+url: "{{base_url}}/document/{{document_id}}"
+method: DELETE
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+order: 5000

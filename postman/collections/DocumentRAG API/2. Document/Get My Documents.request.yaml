@@ -1,0 +1,9 @@
+$kind: http-request
+description: Get all documents uploaded by the currently authenticated user.
+url: "{{base_url}}/document"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+order: 3000

@@ -14,6 +14,9 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -31,10 +34,13 @@ public class DocumentServiceImpl implements DocumentService {
     private final DocumentMetadataRepo documentMetadataRepo;
     private final ParserService parserService;
     private final IngestionService ingestionService;
+    private final VectorStore vectorStore;
 
     @Override
-    @Transactional
-    public DocumentResponseDto uploadAndProcess(MultipartFile file , User user) {
+    public DocumentResponseDto uploadAndProcess(MultipartFile file, User user) {
+        if (file == null || file.isEmpty()) {
+            throw new DocumentException("Uploaded file is empty");
+        }
 
         logger.info("Starting upload and process for file: {}", file.getOriginalFilename());
 
@@ -46,7 +52,6 @@ public class DocumentServiceImpl implements DocumentService {
                 ? file.getContentType()
                 : "application/octet-stream";
 
-        // STEP 1: Create metadata
         DocumentMetadata metadata = DocumentMetadata.builder()
                 .filename(fileName)
                 .contentType(contentType)
@@ -55,33 +60,30 @@ public class DocumentServiceImpl implements DocumentService {
                 .user(user)
                 .build();
 
-        // STEP 2: Save immediately and generate UUID
         metadata = documentMetadataRepo.saveAndFlush(metadata);
 
-        // Verify generated ID
         if (metadata.getId() == null) {
-            throw new IllegalStateException(
-                    "Document ID was not generated"
-            );
+            throw new IllegalStateException("Document ID was not generated");
         }
 
         logger.info("Document metadata saved. ID: {}", metadata.getId());
 
-        // STEP 3: Parse document
-        List<Document> parsedDocs = parserService.parse(file);
+        List<Document> parsedDocs;
+        try {
+            parsedDocs = parserService.parse(file);
+        } catch (Exception e) {
+            metadata.setStatus(DocumentStatus.FAILED);
+            metadata.setError(e.getMessage());
+            documentMetadataRepo.save(metadata);
+            throw e;
+        }
 
-        // STEP 4: Ingest document using generated ID
-        int chunksCreated =
-                ingestionService.ingest(metadata, parsedDocs);
+        int chunksCreated = ingestionService.ingest(metadata, parsedDocs);
 
-        // STEP 5: Update total chunks
         metadata.setTotalChunks(chunksCreated);
 
-        // STEP 6: Save final metadata
-        DocumentMetadata savedMetadata =
-                documentMetadataRepo.save(metadata);
+        DocumentMetadata savedMetadata = documentMetadataRepo.save(metadata);
 
-        // STEP 7: Return response
         return DocumentResponseDto.builder()
                 .uuid(savedMetadata.getId())
                 .fileSize(file.getSize())
@@ -89,16 +91,16 @@ public class DocumentServiceImpl implements DocumentService {
                 .chunkSize(chunksCreated)
                 .documentStatus(savedMetadata.getStatus())
                 .message("Document processed successfully")
+                .userId(savedMetadata.getUser() != null ? savedMetadata.getUser().getId() : null)
                 .build();
     }
 
     @Override
-    public List<DocumentResponseDto> uploadAndProcessMultiple(List<MultipartFile> files , User user) {
+    public List<DocumentResponseDto> uploadAndProcessMultiple(List<MultipartFile> files, User user) {
         List<DocumentResponseDto> documentResponseDtos = new ArrayList<>();
-        for(MultipartFile file : files){
-            documentResponseDtos.add(uploadAndProcess(file , user));
+        for (MultipartFile file : files) {
+            documentResponseDtos.add(uploadAndProcess(file, user));
         }
-
         return documentResponseDtos;
     }
 
@@ -121,13 +123,18 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     @Transactional
-    public void deleteById(UUID id) {
+    public void deleteById(UUID id, User user) {
         DocumentMetadata documentMetadata = documentMetadataRepo.findById(id)
                 .orElseThrow(() -> new ResourseNotFoundException("Document not found with ID: " + id));
 
+        if (documentMetadata.getUser() == null || !documentMetadata.getUser().getId().equals(user.getId())) {
+            throw new AccessDeniedException("You do not have permission to delete this document");
+        }
+
         try {
+            vectorStore.delete(new FilterExpressionBuilder().eq("documentId", id.toString()).build());
             documentMetadataRepo.delete(documentMetadata);
-            logger.info("Deleted document metadata for ID: {}", id);
+            logger.info("Deleted document metadata and vectors for ID: {}", id);
         } catch (Exception e) {
             logger.error("Failed to delete document with ID: {}", id, e);
             throw new DocumentException("Failed to delete document: " + e.getMessage(), e);
@@ -142,6 +149,7 @@ public class DocumentServiceImpl implements DocumentService {
                 .documentStatus(documentMetadata.getStatus())
                 .chunkSize(documentMetadata.getTotalChunks() != null ? documentMetadata.getTotalChunks() : 0)
                 .message("Retrieved successfully")
+                .userId(documentMetadata.getUser() != null ? documentMetadata.getUser().getId() : null)
                 .build();
     }
 }

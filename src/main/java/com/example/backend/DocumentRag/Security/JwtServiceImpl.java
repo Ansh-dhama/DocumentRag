@@ -5,6 +5,8 @@ import com.example.backend.DocumentRag.Service.JwtService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
@@ -16,6 +18,8 @@ import java.util.UUID;
 
 
 @Service
+@Getter
+@Setter
 public class JwtServiceImpl implements JwtService {
 
     @Value("${jwt.secret}")

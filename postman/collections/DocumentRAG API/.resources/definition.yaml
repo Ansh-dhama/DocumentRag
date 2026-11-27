@@ -1,0 +1,13 @@
+$kind: collection
+description: |-
+  Complete API collection for DocumentRAG - Spring Boot + Spring AI + pgvector
+
+  **Setup:**
+  1. Import this collection
+  2. Create an environment with variable: `base_url = http://localhost:8080`
+  3. Register → Login → copy token (auto-saved by the Login request script)
+  4. All protected requests use `{{token}}` automatically
+variables:
+  base_url: http://localhost:8080
+  token: ""
+  document_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890

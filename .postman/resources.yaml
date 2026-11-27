@@ -1,0 +1,16 @@
+# Use this workspace to collaborate
+workspace:
+  id: 926ca8e6-0124-49e7-9474-bf8ee932a817
+
+# Each entry here maps a local resource to one or more corresponding objects in Postman Cloud
+
+cloudResources:
+  collections:
+    ../postman/collections/DocumentRAG API: 307e55ec-4436-403e-9bdb-60964016be78
+    ../postman/collections/DocumentRAG API Copy: 6fe4a8fd-ca67-489c-9e53-843b23671e0d
+
+# All resources in the `postman/` folder are automatically registered in Local View.
+# Point to additional files outside the `postman/` folder to register them individually. Example:
+#localResources:
+#  collections:
+#    - ../tests/E2E Test Collection/

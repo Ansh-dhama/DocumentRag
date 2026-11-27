@@ -31,15 +31,16 @@ export interface DocumentResponseDto {
   documentStatus: DocumentStatus;
   chunkSize: number;
   message: string;
+  userId?: number | null;
 }
 
 export interface CitationDto {
-  documentId: string;
+  documentId: string | null;
   fileName: string;
-  chunkIndex: number;
-  pageNumber: number;
+  chunkIndex: number | null;
+  pageNumber: number | null;
   snippet: string;
-  similarityScore: number;
+  similarityScore: number | null;
   metaData: Record<string, unknown>;
 }
 
@@ -78,4 +79,20 @@ export interface ChatMessage {
   citations?: CitationDto[];
   responseTime?: number;
   timestamp: Date;
+  error?: boolean;
+  retryPrompt?: string;
+}
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  conversationId?: string;
+  selectedDocId: string | null;
+  messages: ChatMessage[];
+  updatedAt: number;
+}
+
+export interface StoredUser {
+  username: string;
+  email: string;
 }

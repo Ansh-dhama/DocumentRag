@@ -34,6 +34,7 @@ public class IngestionServiceImpl implements IngestionService {
         try {
             documentMetadata.setStatus(DocumentStatus.PROCESSING);
             documentMetadata.setTotalPages(parseDocs.size());
+            documentMetadataRepo.save(documentMetadata);
 
             TokenTextSplitter splitter = TokenTextSplitter.builder()
                     .withChunkSize(appProperties.getRagProperties().getChunkSize())
@@ -48,20 +49,16 @@ public class IngestionServiceImpl implements IngestionService {
             List<Document> chunks = splitter.split(parseDocs);
 
             if (chunks.isEmpty()) {
-                documentMetadata.setStatus(DocumentStatus.FAILED);
-                documentMetadata.setError(
-                        "Document appears to be empty or unreadable"
-                );
-
-                documentMetadataRepo.save(documentMetadata);
-
-                return 0;
+                throw new DocumentException("Document appears to be empty or unreadable");
             }
 
             List<Document> enrichedChunks = new ArrayList<>();
 
             for (int i = 0; i < chunks.size(); i++) {
                 Document document = chunks.get(i);
+                if (document.getText() == null || document.getText().isBlank()) {
+                    continue;
+                }
                 Map<String, Object> map = new HashMap<>();
 
                 document.getMetadata().forEach((key, value) -> {
@@ -77,40 +74,40 @@ public class IngestionServiceImpl implements IngestionService {
                 map.put("documentId", documentMetadata.getId().toString());
                 map.put("filename", documentMetadata.getFilename());
                 map.put("contentType", documentMetadata.getContentType());
-                map.put("chunkIndex", i);
-                map.put("userId",documentMetadata.getUser().getId());
-                Document enrichedDocument =
-                        new Document(document.getText(), map);
+                map.put("chunkIndex", enrichedChunks.size());
+                map.put("userId", documentMetadata.getUser().getId());
+                Document enrichedDocument = new Document(document.getText(), map);
 
                 enrichedChunks.add(enrichedDocument);
             }
 
-            logger.info("Writing {} vector chunks to PGVector",
-                    enrichedChunks.size());
+            if (enrichedChunks.isEmpty()) {
+                throw new DocumentException("Document contains no extractable text");
+            }
+
+            logger.info("Writing {} vector chunks to PGVector", enrichedChunks.size());
 
             vectorStore.add(enrichedChunks);
 
             documentMetadata.setStatus(DocumentStatus.INDEXED);
+            documentMetadata.setTotalChunks(enrichedChunks.size());
             documentMetadata.setError(null);
             documentMetadataRepo.save(documentMetadata);
 
             return enrichedChunks.size();
+        } catch (DocumentException e) {
+            documentMetadata.setStatus(DocumentStatus.FAILED);
+            documentMetadata.setError(e.getMessage());
+            documentMetadataRepo.save(documentMetadata);
+            throw e;
         } catch (Exception e) {
-
-            logger.error(
-                    "Document ingestion failed for ID: {}",
-                    documentMetadata.getId(),
-                    e
-            );
+            logger.error("Document ingestion failed for ID: {}", documentMetadata.getId(), e);
 
             documentMetadata.setStatus(DocumentStatus.FAILED);
             documentMetadata.setError("Document indexing failed: " + e.getMessage());
-
             documentMetadataRepo.save(documentMetadata);
 
-            throw new DocumentException(
-                    "Failed to index document: " + e.getMessage()
-            );
+            throw new DocumentException("Failed to index document: " + e.getMessage(), e);
         }
     }
 }

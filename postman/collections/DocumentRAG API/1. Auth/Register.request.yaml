@@ -1,0 +1,15 @@
+$kind: http-request
+description: Register a new user account. No authentication required.
+url: "{{base_url}}/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "username": "john_doe",
+      "email": "john@example.com",
+      "password": "SecurePass@123"
+    }
+order: 1000

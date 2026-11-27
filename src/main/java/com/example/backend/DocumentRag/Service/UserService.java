@@ -13,4 +13,5 @@ public interface UserService {
      public void deleteUser(Long id);
      public Optional<User> getUserByUsername(String username);
      public Optional<User> getUserByEmail(String email);
+     public User save(User user);
 }

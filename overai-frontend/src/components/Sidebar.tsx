@@ -1,69 +1,180 @@
-import { NavLink } from 'react-router-dom';
-import { FileText, MessageSquare, Search, Sparkles } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { FileText, Layers, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import type { DocumentResponseDto } from '../types';
+import { formatBytes, getStatusLabel } from '../utils/format';
 
-const navItems = [
-  { to: '/documents', label: 'Documents', icon: FileText },
-  { to: '/chat', label: 'Chat', icon: MessageSquare },
-  { to: '/search', label: 'Search', icon: Search },
-];
-
-export default function Sidebar() {
-  return (
-    <aside style={{
-      width: 240,
-      minWidth: 240,
-      height: '100vh',
-      background: '#fff',
-      borderRight: '1px solid #E5E7EB',
-      display: 'flex',
-      flexDirection: 'column',
-      padding: '20px 12px',
-      position: 'sticky',
-      top: 0,
-    }}>
-      {/* Logo */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px 24px' }}>
-        <Sparkles size={20} color="#3B82F6" strokeWidth={2.5} />
-        <span style={{ fontSize: 22, fontWeight: 700, color: '#111827', letterSpacing: '-0.5px' }}>
-          over<span style={{ color: '#3B82F6' }}>Ai</span>
-        </span>
-      </div>
-
-      {/* Nav */}
-      <nav style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
-        {navItems.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            style={({ isActive }) => ({
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              padding: '9px 12px',
-              borderRadius: 8,
-              textDecoration: 'none',
-              fontWeight: 500,
-              fontSize: 14,
-              color: isActive ? '#3B82F6' : '#374151',
-              background: isActive ? '#EFF6FF' : 'transparent',
-              borderLeft: isActive ? '3px solid #3B82F6' : '3px solid transparent',
-              transition: 'all 0.15s',
-            })}
-          >
-            {({ isActive }) => (
-              <>
-                <Icon size={17} color={isActive ? '#3B82F6' : '#6B7280'} />
-                {label}
-              </>
-            )}
-          </NavLink>
-        ))}
-      </nav>
-
-      {/* Footer */}
-      <div style={{ padding: '0 8px', fontSize: 11, color: '#9CA3AF' }}>
-        overAi &copy; 2026
-      </div>
-    </aside>
-  );
+interface SidebarProps {
+  open: boolean;
+  isAuthenticated: boolean;
+  documents: DocumentResponseDto[];
+  selectedDocId: string | null;
+  loadingDocs: boolean;
+  onCloseMobile: () => void;
+  onSelectDoc: (id: string | null) => void;
+  onRefreshDocs: () => void;
+  onOpenUpload: () => void;
+  onRequestDelete: (doc: DocumentResponseDto) => void;
 }
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  open,
+  isAuthenticated,
+  documents,
+  selectedDocId,
+  loadingDocs,
+  onCloseMobile,
+  onSelectDoc,
+  onRefreshDocs,
+  onOpenUpload,
+  onRequestDelete,
+}) => {
+  const [filterText, setFilterText] = useState('');
+
+  const filteredDocs = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return documents;
+    return documents.filter((d) => d.fileName.toLowerCase().includes(q));
+  }, [documents, filterText]);
+
+  const indexedCount = useMemo(
+    () => documents.filter((d) => d.documentStatus === 'INDEXED').length,
+    [documents]
+  );
+
+  if (!open) return null;
+
+  return (
+    <>
+      <div className="sidebar-backdrop" onClick={onCloseMobile} />
+      <aside className="sidebar" aria-label="Document Library">
+        <div className="sidebar-header">
+          <div className="sidebar-title">
+            <FileText size={15} color="var(--ink-secondary)" />
+            <span>Documents</span>
+            <span className="sidebar-count">{documents.length}</span>
+          </div>
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={onRefreshDocs}
+            disabled={loadingDocs}
+            title="Refresh documents"
+            aria-label="Refresh documents"
+          >
+            <RefreshCw size={14} className={loadingDocs ? 'spin' : ''} />
+          </button>
+        </div>
+
+        <div className="sidebar-controls">
+          <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={onOpenUpload}>
+            <Upload size={14} /> Upload files
+          </button>
+
+          {documents.length > 0 && (
+            <div className="input-search-wrap">
+              <Search size={13} className="input-search-icon" />
+              <input
+                type="text"
+                className="input-field with-icon"
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder="Filter documents..."
+                aria-label="Filter documents"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="sidebar-list">
+          <button
+            type="button"
+            className={`doc-item ${selectedDocId === null ? 'selected' : ''}`}
+            onClick={() => {
+              onSelectDoc(null);
+              onCloseMobile();
+            }}
+          >
+            <Layers
+              size={15}
+              color={selectedDocId === null ? 'var(--accent)' : 'var(--ink-muted)'}
+              style={{ marginTop: 2, flexShrink: 0 }}
+            />
+            <div className="doc-item-body">
+              <div className="doc-item-name">All documents</div>
+              <div className="doc-item-meta">
+                {indexedCount} indexed file{indexedCount === 1 ? '' : 's'}
+              </div>
+            </div>
+          </button>
+
+          {documents.length === 0 ? (
+            <div className="sidebar-empty">
+              {isAuthenticated
+                ? 'No documents uploaded yet. Upload a PDF, DOCX, TXT, or CSV to index it.'
+                : 'Sign in to load and manage your document index.'}
+            </div>
+          ) : filteredDocs.length === 0 ? (
+            <div className="sidebar-empty">No documents match "{filterText}".</div>
+          ) : (
+            filteredDocs.map((doc) => {
+              const isSelected = selectedDocId === doc.uuid;
+              const statusKey = (doc.documentStatus || 'INDEXED').toLowerCase();
+              const statusLabel = getStatusLabel(doc.documentStatus);
+              return (
+                <div
+                  key={doc.uuid}
+                  className={`doc-item ${isSelected ? 'selected' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    onSelectDoc(doc.uuid);
+                    onCloseMobile();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectDoc(doc.uuid);
+                      onCloseMobile();
+                    }
+                  }}
+                >
+                  <FileText
+                    size={15}
+                    color={isSelected ? 'var(--accent)' : 'var(--ink-muted)'}
+                    style={{ marginTop: 2, flexShrink: 0 }}
+                  />
+                  <div className="doc-item-body">
+                    <div className="doc-item-name" title={doc.fileName}>
+                      {doc.fileName}
+                    </div>
+                    <div className="doc-item-meta">
+                      <span className={`status-dot ${statusKey}`} />
+                      <span>
+                        {doc.documentStatus === 'INDEXED'
+                          ? `${doc.chunkSize} chunks · ${formatBytes(doc.fileSize)}`
+                          : `${statusLabel} · ${formatBytes(doc.fileSize)}`}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-icon danger"
+                    style={{ width: 24, height: 24 }}
+                    title={`Delete ${doc.fileName}`}
+                    aria-label={`Delete ${doc.fileName}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRequestDelete(doc);
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </aside>
+    </>
+  );
+};

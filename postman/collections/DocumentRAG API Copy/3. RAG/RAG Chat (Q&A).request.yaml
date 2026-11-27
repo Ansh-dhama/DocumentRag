@@ -1,0 +1,28 @@
+$kind: http-request
+description: |-
+  Ask a question and get an AI-generated answer with citations.
+
+  - `question` *(required)*
+  - `documentId` *(optional)*
+  - `topK` *(optional)*
+  - `minSimilarity` *(optional)*
+  - `conversationId` *(optional)*: for multi-turn chat
+url: "{{base_url}}/rag/chat"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "question": "Summarise the revenue growth in this document.",
+      "documentId": "{{document_id}}",
+      "topK": 5,
+      "minSimilarity": 0.0,
+      "conversationId": "conv-abc123"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+order: 2000

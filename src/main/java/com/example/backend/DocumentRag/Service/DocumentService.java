@@ -9,13 +9,13 @@ import java.util.UUID;
 
 public interface DocumentService {
 
-    DocumentResponseDto uploadAndProcess(MultipartFile file , User user);
+    DocumentResponseDto uploadAndProcess(MultipartFile file, User user);
 
-    List<DocumentResponseDto> uploadAndProcessMultiple(List<MultipartFile> files , User user);
+    List<DocumentResponseDto> uploadAndProcessMultiple(List<MultipartFile> files, User user);
 
     List<DocumentResponseDto> getAllDocuments();
 
     List<DocumentResponseDto> getAllDocumentsByUserId(Long id);
 
-    void deleteById(UUID id);
+    void deleteById(UUID id, User user);
 }

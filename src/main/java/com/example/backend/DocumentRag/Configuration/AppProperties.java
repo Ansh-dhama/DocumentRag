@@ -36,7 +36,7 @@ public class AppProperties {
     @AllArgsConstructor
     @NoArgsConstructor
     public static class CorsProperties {
-        private String allowedOrigins = "*";
+        private String allowedOrigins = "http://localhost:5173";
         private String allowedMethods = "GET,POST,PUT,DELETE,OPTIONS";
         private String allowedHeaders = "*";
         private String exposedHeaders = "*";
@@ -53,6 +53,6 @@ public class AppProperties {
         private int minChunkLenToEmbed = 5;
         private int maxNumChunks = 10000;
         private int topK = 5;
-        private double similarityThreshold = 0.5;
+        private double similarityThreshold = 0;
     }
 }

@@ -1,7 +1,7 @@
 package com.example.backend.DocumentRag.Dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,7 +20,7 @@ public class ChatRequestDto {
     private UUID documentId;
 
     @Schema(description = "Question or prompt to answer based on document context", example = "What is the summary of this document?", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotNull(message = "pls ask the question")
+    @NotBlank(message = "pls ask the question")
     private String question;
 
     @Schema(description = "Number of top matching chunks to retrieve for context", example = "5")

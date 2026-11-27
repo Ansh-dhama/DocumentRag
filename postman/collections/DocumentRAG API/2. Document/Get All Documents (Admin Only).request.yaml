@@ -1,0 +1,9 @@
+$kind: http-request
+description: Retrieve all documents across all users. Requires ROLE_Admin.
+url: "{{base_url}}/document/Admin"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+order: 4000

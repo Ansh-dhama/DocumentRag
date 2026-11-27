@@ -1,0 +1,25 @@
+$kind: http-request
+description: |-
+  Same as RAG Chat but streams the answer token-by-token as Server-Sent Events (SSE).
+
+  Postman v10+ can receive SSE streams — tokens appear as they arrive in the response body.
+url: "{{base_url}}/rag/chat/stream"
+method: POST
+headers:
+  Content-Type: application/json
+  Accept: text/event-stream
+body:
+  type: json
+  content: |-
+    {
+      "question": "What are the main risks mentioned in this report?",
+      "documentId": "{{document_id}}",
+      "topK": 5,
+      "minSimilarity": 0.0,
+      "conversationId": "conv-abc123"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+order: 3000

@@ -35,10 +35,10 @@ public class DocumentController {
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<DocumentResponseDto>> uploadDocument(
             @Parameter(description = "Document file to upload", required = true)
-            @RequestParam("file") MultipartFile file,Authentication authentication) {
+            @RequestParam("file") MultipartFile file, Authentication authentication) {
 
         User user = (User) authentication.getPrincipal();
-        DocumentResponseDto responseDto = documentService.uploadAndProcess(file , user);
+        DocumentResponseDto responseDto = documentService.uploadAndProcess(file, user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.<DocumentResponseDto>builder()
                         .success(true)
@@ -58,10 +58,9 @@ public class DocumentController {
             @RequestParam("files") List<MultipartFile> files,
             Authentication authentication
     ) {
-        User user = (User)authentication.getPrincipal();
+        User user = (User) authentication.getPrincipal();
 
-
-        List<DocumentResponseDto> response = documentService.uploadAndProcessMultiple(files ,user);
+        List<DocumentResponseDto> response = documentService.uploadAndProcessMultiple(files, user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.<List<DocumentResponseDto>>builder()
                         .message("Documents uploaded and indexed successfully")
@@ -76,7 +75,7 @@ public class DocumentController {
             description = "Retrieves metadata and indexing status for all documents currently uploaded in the system."
     )
     @GetMapping("/Admin")
-    @PreAuthorize("hasRole('Admin')")
+    @PreAuthorize("hasAuthority('ADMIN')")
     public ResponseEntity<ApiResponse<List<DocumentResponseDto>>> getAllDocuments() {
         List<DocumentResponseDto> documents = documentService.getAllDocuments();
         return ResponseEntity.ok(ApiResponse.<List<DocumentResponseDto>>builder()
@@ -86,6 +85,7 @@ public class DocumentController {
                 .data(documents)
                 .build());
     }
+
     @Operation(
             summary = "Get all documents of user",
             description = "Retrieves metadata and indexing status for all documents currently uploaded in the system."
@@ -93,7 +93,6 @@ public class DocumentController {
     @GetMapping
     public ResponseEntity<ApiResponse<List<DocumentResponseDto>>> getAllDocumentsOfUser(Authentication authentication) {
         User user = (User) authentication.getPrincipal();
-        System.out.println(user.getId() + " id ");
         List<DocumentResponseDto> documents = documentService.getAllDocumentsByUserId(user.getId());
         return ResponseEntity.ok(ApiResponse.<List<DocumentResponseDto>>builder()
                 .message("Documents retrieved successfully")
@@ -110,8 +109,10 @@ public class DocumentController {
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> deleteDocumentById(
             @Parameter(description = "UUID of the document to delete", required = true)
-            @PathVariable UUID id) {
-        documentService.deleteById(id);
+            @PathVariable UUID id,
+            Authentication authentication) {
+        User user = (User) authentication.getPrincipal();
+        documentService.deleteById(id, user);
         return ResponseEntity.ok(ApiResponse.<Void>builder()
                 .success(true)
                 .message("Document and associated vectors deleted successfully")

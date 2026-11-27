@@ -1,11 +1,40 @@
-import React, { useState } from 'react';
-import { login, register } from '../api/auth';
-import { Bot, Lock, User, Mail, ArrowRight, CheckCircle, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { login, googleLogin, register } from '../api/auth';
+import { Lock, User, Mail, Eye, EyeOff, CheckCircle, AlertCircle, X } from 'lucide-react';
+import type { StoredUser } from '../types';
+
+const GOOGLE_CLIENT_ID =
+  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+  '502273493360-jtvrvn80ts86lgudcgghb3g01qf0v46s.apps.googleusercontent.com';
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (config: {
+            client_id: string;
+            callback: (response: { credential?: string }) => void;
+          }) => void;
+          renderButton: (
+            parent: HTMLElement,
+            options: {
+              theme?: 'outline' | 'filled_blue' | 'filled_black';
+              size?: 'large' | 'medium' | 'small';
+              width?: number;
+              text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+            }
+          ) => void;
+        };
+      };
+    };
+  }
+}
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAuthSuccess: (user: { username: string; email: string }) => void;
+  onAuthSuccess: (user: StoredUser) => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuccess }) => {
@@ -13,9 +42,90 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [gsiUnavailable, setGsiUnavailable] = useState(false);
+  const googleButtonRef = useRef<HTMLDivElement>(null);
+
+  const handleGoogleCredential = useCallback(
+    async (idToken?: string) => {
+      if (!idToken) {
+        setError('Google sign-in did not return a credential.');
+        return;
+      }
+      setError(null);
+      setSuccessMsg(null);
+      setLoading(true);
+      try {
+        const response = await googleLogin(idToken);
+        const token = response?.data?.token;
+        if (token) {
+          localStorage.setItem('token', token);
+          const userData: StoredUser = {
+            username: response.data.username || 'Google User',
+            email: response.data.email || '',
+          };
+          localStorage.setItem('user', JSON.stringify(userData));
+          onAuthSuccess(userData);
+          onClose();
+        } else {
+          setError(response?.message || 'Google login failed. No token received.');
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Google authentication failed.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [onAuthSuccess, onClose]
+  );
+
+  useEffect(() => {
+    if (isOpen) {
+      setError(null);
+      setSuccessMsg(null);
+      setLoading(false);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setGsiUnavailable(false);
+
+    const renderGoogleButton = () => {
+      const gsi = window.google?.accounts?.id;
+      if (!gsi || !googleButtonRef.current) return false;
+      googleButtonRef.current.innerHTML = '';
+      gsi.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (res) => {
+          void handleGoogleCredential(res.credential);
+        },
+      });
+      gsi.renderButton(googleButtonRef.current, {
+        theme: 'outline',
+        size: 'large',
+        width: 356,
+        text: 'continue_with',
+      });
+      return true;
+    };
+
+    if (renderGoogleButton()) return;
+    let attempts = 0;
+    const interval = window.setInterval(() => {
+      attempts++;
+      if (renderGoogleButton()) {
+        window.clearInterval(interval);
+      } else if (attempts >= 25) {
+        window.clearInterval(interval);
+        setGsiUnavailable(true);
+      }
+    }, 200);
+    return () => window.clearInterval(interval);
+  }, [isOpen, handleGoogleCredential]);
 
   if (!isOpen) return null;
 
@@ -23,235 +133,209 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
-    setLoading(true);
 
+    const trimmedUsername = username.trim();
+    const trimmedEmail = email.trim();
+
+    if (!trimmedUsername || !password) {
+      setError('Username and password are required.');
+      return;
+    }
+
+    if (isLoginMode && trimmedUsername.includes('@')) {
+      setError('Sign in expects your username, not your email address.');
+      return;
+    }
+
+    setLoading(true);
     try {
       if (isLoginMode) {
-        const response = await login({ username: username.trim(), password });
-        if (response.data?.token) {
-          localStorage.setItem('token', response.data.token);
-          const userData = {
-            username: response.data.username || username.trim(),
-            email: response.data.email || ''
+        const response = await login({ username: trimmedUsername, password });
+        const token = response?.data?.token;
+        if (token) {
+          localStorage.setItem('token', token);
+          const userData: StoredUser = {
+            username: response.data.username || trimmedUsername,
+            email: response.data.email || '',
           };
           localStorage.setItem('user', JSON.stringify(userData));
+          setPassword('');
           onAuthSuccess(userData);
           onClose();
         } else {
-          setError('Invalid login response. No token received.');
+          setError(response?.message || 'Invalid login response. No token received.');
         }
       } else {
+        if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+          setError('Please enter a valid email address.');
+          setLoading(false);
+          return;
+        }
         await register({
-          username: username.trim(),
-          email: email.trim(),
-          password
+          username: trimmedUsername,
+          email: trimmedEmail,
+          password,
         });
-        setSuccessMsg('Account registered successfully! You can now log in.');
+        setSuccessMsg('Account created. Sign in with your username and password.');
         setIsLoginMode(true);
         setPassword('');
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{
-      position: 'fixed',
-      inset: 0,
-      background: 'rgba(15, 23, 42, 0.65)',
-      backdropFilter: 'blur(4px)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      zIndex: 100,
-      animation: 'fadeIn 0.2s ease-out'
-    }}>
-      <div style={{
-        background: '#FFFFFF',
-        borderRadius: 16,
-        padding: '32px',
-        width: '100%',
-        maxWidth: 420,
-        boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
-        position: 'relative'
-      }}>
-        {/* Brand Header */}
-        <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div style={{
-            width: 48,
-            height: 48,
-            borderRadius: 12,
-            background: 'linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#FFFFFF',
-            marginBottom: 12,
-            boxShadow: '0 8px 16px -2px rgba(99, 102, 241, 0.3)'
-          }}>
-            <Bot size={24} />
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div className="modal-card" style={{ maxWidth: 416, padding: 26 }}>
+        <div className="modal-header" style={{ marginBottom: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <div className="brand-mark">YD</div>
+            <h3 id="auth-title">{isLoginMode ? 'Sign in to YourDoc' : 'Create an account'}</h3>
           </div>
-          <h3 style={{ fontSize: 20, fontWeight: 700, color: '#0F172A', margin: 0 }}>
-            {isLoginMode ? 'Welcome back' : 'Create an account'}
-          </h3>
-          <p style={{ fontSize: 13, color: '#64748B', marginTop: 4 }}>
-            {isLoginMode ? 'Sign in to access your knowledge base' : 'Register to upload and query documents'}
-          </p>
+          <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
+            <X size={16} />
+          </button>
         </div>
 
-        {/* Feedback Messages */}
+        <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginBottom: 18 }}>
+          {isLoginMode
+            ? 'Access your uploaded documents, search index, and chat history.'
+            : 'Register a workspace account to upload and query documents.'}
+        </p>
+
         {error && (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            background: '#FEF2F2',
-            border: '1px solid #FEE2E2',
-            color: '#DC2626',
-            padding: '10px 14px',
-            borderRadius: 8,
-            fontSize: 13,
-            marginBottom: 16
-          }}>
-            <AlertCircle size={16} style={{ flexShrink: 0 }} />
+          <div className="alert alert-error">
+            <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
             <span>{error}</span>
           </div>
         )}
 
         {successMsg && (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            background: '#ECFDF5',
-            border: '1px solid #D1FAE5',
-            color: '#059669',
-            padding: '10px 14px',
-            borderRadius: 8,
-            fontSize: 13,
-            marginBottom: 16
-          }}>
-            <CheckCircle size={16} style={{ flexShrink: 0 }} />
+          <div className="alert alert-success">
+            <CheckCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
             <span>{successMsg}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
-              Username
+            <label className="field-label" htmlFor="auth-username">
+              Username{' '}
+              {isLoginMode && (
+                <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>(not email)</span>
+              )}
             </label>
-            <div style={{ position: 'relative' }}>
-              <User size={16} color="#94A3B8" style={{ position: 'absolute', left: 12, top: 11 }} />
+            <div className="input-search-wrap">
+              <User size={15} className="input-search-icon" />
               <input
+                id="auth-username"
                 type="text"
                 required
+                autoComplete="username"
+                className="input-field with-icon"
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. anshdhama"
-                style={{
-                  width: '100%',
-                  padding: '9px 12px 9px 36px',
-                  borderRadius: 8,
-                  border: '1px solid #CBD5E1',
-                  fontSize: 14,
-                  outline: 'none',
-                  boxSizing: 'border-box'
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (error) setError(null);
                 }}
+                placeholder="anshdhama"
               />
             </div>
           </div>
 
           {!isLoginMode && (
             <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
+              <label className="field-label" htmlFor="auth-email">
                 Email
               </label>
-              <div style={{ position: 'relative' }}>
-                <Mail size={16} color="#94A3B8" style={{ position: 'absolute', left: 12, top: 11 }} />
+              <div className="input-search-wrap">
+                <Mail size={15} className="input-search-icon" />
                 <input
+                  id="auth-email"
                   type="email"
                   required
+                  autoComplete="email"
+                  className="input-field with-icon"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px 9px 36px',
-                    borderRadius: 8,
-                    border: '1px solid #CBD5E1',
-                    fontSize: 14,
-                    outline: 'none',
-                    boxSizing: 'border-box'
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (error) setError(null);
                   }}
+                  placeholder="name@example.com"
                 />
               </div>
             </div>
           )}
 
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 6 }}>
+            <label className="field-label" htmlFor="auth-password">
               Password
             </label>
-            <div style={{ position: 'relative' }}>
-              <Lock size={16} color="#94A3B8" style={{ position: 'absolute', left: 12, top: 11 }} />
+            <div className="input-search-wrap">
+              <Lock size={15} className="input-search-icon" />
               <input
-                type="password"
+                id="auth-password"
+                type={showPassword ? 'text' : 'password'}
                 required
+                autoComplete={isLoginMode ? 'current-password' : 'new-password'}
+                className="input-field with-icon"
+                style={{ paddingRight: 36 }}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                style={{
-                  width: '100%',
-                  padding: '9px 12px 9px 36px',
-                  borderRadius: 8,
-                  border: '1px solid #CBD5E1',
-                  fontSize: 14,
-                  outline: 'none',
-                  boxSizing: 'border-box'
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError(null);
                 }}
+                placeholder="Enter password"
               />
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                style={{
+                  position: 'absolute',
+                  right: 4,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  width: 26,
+                  height: 26,
+                }}
+              >
+                {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
             </div>
           </div>
 
           <button
             type="submit"
+            className="btn btn-primary"
             disabled={loading}
-            style={{
-              marginTop: 8,
-              background: 'linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%)',
-              color: '#FFFFFF',
-              border: 'none',
-              borderRadius: 8,
-              padding: '11px',
-              fontSize: 14,
-              fontWeight: 600,
-              cursor: loading ? 'not-allowed' : 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              opacity: loading ? 0.7 : 1,
-              transition: 'all 0.15s ease'
-            }}
+            style={{ width: '100%', padding: '9px 14px', marginTop: 4 }}
           >
-            {loading ? 'Please wait...' : (
-              <>
-                {isLoginMode ? 'Sign In' : 'Create Account'}
-                <ArrowRight size={16} />
-              </>
-            )}
+            {loading ? 'Please wait...' : isLoginMode ? 'Sign in' : 'Create account'}
           </button>
         </form>
 
-        {/* Toggle between login and register */}
-        <div style={{ marginTop: 20, textAlign: 'center', fontSize: 13, color: '#64748B' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px' }}>
+          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink-faint)' }}>OR</span>
+          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+        </div>
+
+        <div ref={googleButtonRef} style={{ display: 'flex', justifyContent: 'center', minHeight: 40 }} />
+        {gsiUnavailable && (
+          <p style={{ fontSize: 11.5, color: 'var(--ink-muted)', textAlign: 'center', marginTop: 6 }}>
+            Google Sign-In unavailable in this network environment.
+          </p>
+        )}
+
+        <div style={{ marginTop: 18, textAlign: 'center', fontSize: 12.5, color: 'var(--ink-secondary)' }}>
           {isLoginMode ? (
             <span>
-              Don't have an account?{' '}
+              No account yet?{' '}
               <button
                 type="button"
                 onClick={() => {
@@ -262,18 +346,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#6366F1',
+                  color: 'var(--accent)',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  padding: 0
                 }}
               >
-                Sign up
+                Create one
               </button>
             </span>
           ) : (
             <span>
-              Already have an account?{' '}
+              Already registered?{' '}
               <button
                 type="button"
                 onClick={() => {
@@ -284,10 +367,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#6366F1',
+                  color: 'var(--accent)',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  padding: 0
                 }}
               >
                 Sign in
@@ -295,24 +377,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
             </span>
           )}
         </div>
-
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          style={{
-            position: 'absolute',
-            top: 16,
-            right: 16,
-            background: 'none',
-            border: 'none',
-            color: '#94A3B8',
-            fontSize: 20,
-            cursor: 'pointer',
-            padding: 4
-          }}
-        >
-          ×
-        </button>
       </div>
     </div>
   );

@@ -1,0 +1,26 @@
+$kind: http-request
+description: |-
+  Semantic similarity search over indexed document chunks.
+
+  - `query` *(required)*: search text
+  - `documentId` *(optional)*: restrict to one document
+  - `topK` *(optional)*: number of results
+  - `similaritySearch` *(optional)*: min score 0.0–1.0
+url: "{{base_url}}/rag/search"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "query": "What are the key financial highlights?",
+      "documentId": "{{document_id}}",
+      "topK": 5,
+      "similaritySearch": 0.0
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+order: 1000

@@ -10,8 +10,6 @@ import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
 
-import static org.apache.poi.sl.usermodel.PresetColor.Info;
-
 @Configuration
 public class OpenApiConfig {
 

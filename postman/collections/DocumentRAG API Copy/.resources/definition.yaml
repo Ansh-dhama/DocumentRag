@@ -1,0 +1,15 @@
+$kind: collection
+description: |-
+  Complete API collection for DocumentRAG - Spring Boot + Spring AI + pgvector
+
+  **Setup:**
+  1. Import this collection
+  2. Register → Login → token is auto-saved
+  3. All protected requests use `{{token}}` automatically
+
+  Base URL: http://localhost:8081
+  Swagger UI: http://localhost:8081/swagger-ui/index.html
+variables:
+  base_url: http://localhost:8081
+  token: ""
+  document_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890

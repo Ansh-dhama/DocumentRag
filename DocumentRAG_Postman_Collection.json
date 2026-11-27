@@ -1,0 +1,447 @@
+{
+  "info": {
+    "name": "DocumentRAG API",
+    "_postman_id": "documentrag-api-collection-v1",
+    "description": "Complete API collection for DocumentRAG - Spring Boot + Spring AI + pgvector\n\n**Setup:**\n1. Import this collection\n2. Register → Login → token is auto-saved\n3. All protected requests use `{{token}}` automatically\n\nBase URL: http://localhost:8081\nSwagger UI: http://localhost:8081/swagger-ui/index.html",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "document_id",
+      "value": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"john_doe\",\n  \"email\": \"john@example.com\",\n  \"password\": \"SecurePass@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/register",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Register a new user account. No authentication required."
+          },
+          "response": []
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var json = pm.response.json();",
+                  "if (json && json.data && json.data.token) {",
+                  "    pm.collectionVariables.set('token', json.data.token);",
+                  "    console.log('✅ Token saved:', json.data.token);",
+                  "} else {",
+                  "    console.log('❌ Token not found in response');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"john_doe\",\n  \"password\": \"SecurePass@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Login and receive JWT token. The token is automatically saved to the `token` collection variable and used in all protected requests."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Document",
+      "item": [
+        {
+          "name": "Upload Single Document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var json = pm.response.json();",
+                  "var docId = json && json.data && (json.data.uuid || json.data.id);",
+                  "if (docId) {",
+                  "    pm.collectionVariables.set('document_id', docId);",
+                  "    console.log('✅ Document ID saved:', docId);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Select a PDF, DOCX, or TXT file to upload"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/document/upload",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "document",
+                "upload"
+              ]
+            },
+            "description": "Upload and process a single document.\n\n**Steps in Postman:**\n1. Go to Body → form-data\n2. Set the key as `file`\n3. Change the type dropdown to `File`\n4. Click the file chooser and select your PDF/DOCX/TXT"
+          },
+          "response": []
+        },
+        {
+          "name": "Upload Multiple Documents",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "",
+                  "description": "First file"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": "",
+                  "description": "Second file"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/document/upload-multiple",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "document",
+                "upload-multiple"
+              ]
+            },
+            "description": "Upload multiple documents at once.\n\n**Steps in Postman:**\n1. Go to Body → form-data\n2. Add multiple rows, each with key `files` and type `File`\n3. Select a different file for each row"
+          },
+          "response": []
+        },
+        {
+          "name": "Get My Documents",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "document"
+              ]
+            },
+            "description": "Get all documents uploaded by the currently authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Get All Documents (Admin Only)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document/Admin",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "document",
+                "Admin"
+              ]
+            },
+            "description": "Retrieve all documents across all users. Requires ROLE_Admin."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Document by ID",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document/{{document_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "document",
+                "{{document_id}}"
+              ]
+            },
+            "description": "Delete a document and all its vector embeddings by UUID.\n\nThe `document_id` variable is auto-filled when you use the Upload Single Document endpoint."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. RAG",
+      "item": [
+        {
+          "name": "Semantic Search",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What are the key financial highlights?\",\n  \"documentId\": \"{{document_id}}\",\n  \"topK\": 5,\n  \"similaritySearch\": 0.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/rag/search",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "rag",
+                "search"
+              ]
+            },
+            "description": "Semantic similarity search over indexed document chunks.\n\n- `query` *(required)*: search text\n- `documentId` *(optional)*: restrict to one document\n- `topK` *(optional)*: number of results\n- `similaritySearch` *(optional)*: min score 0.0–1.0"
+          },
+          "response": []
+        },
+        {
+          "name": "RAG Chat (Q&A)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Summarise the revenue growth in this document.\",\n  \"documentId\": \"{{document_id}}\",\n  \"topK\": 5,\n  \"minSimilarity\": 0.0,\n  \"conversationId\": \"conv-abc123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/rag/chat",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "rag",
+                "chat"
+              ]
+            },
+            "description": "Ask a question and get an AI-generated answer with citations.\n\n- `question` *(required)*\n- `documentId` *(optional)*\n- `topK` *(optional)*\n- `minSimilarity` *(optional)*\n- `conversationId` *(optional)*: for multi-turn chat"
+          },
+          "response": []
+        },
+        {
+          "name": "RAG Chat - Streaming (SSE)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"What are the main risks mentioned in this report?\",\n  \"documentId\": \"{{document_id}}\",\n  \"topK\": 5,\n  \"minSimilarity\": 0.0,\n  \"conversationId\": \"conv-abc123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/rag/chat/stream",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "rag",
+                "chat",
+                "stream"
+              ]
+            },
+            "description": "Streams the answer token-by-token as Server-Sent Events (SSE).\n\nPostman v10+ supports SSE — tokens appear as they arrive."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

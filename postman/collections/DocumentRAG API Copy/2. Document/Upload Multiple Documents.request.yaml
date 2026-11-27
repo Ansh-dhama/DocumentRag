@@ -1,0 +1,28 @@
+$kind: http-request
+description: |-
+  Upload multiple documents at once.
+
+  **Steps in Postman:**
+  1. Go to Body → form-data
+  2. Add multiple rows, each with key `files` and type `File`
+  3. Select a different file for each row
+url: "{{base_url}}/document/upload-multiple"
+method: POST
+body:
+  type: formdata
+  content:
+    - type: file
+      key: files
+      src:
+        - ""
+      description: First file
+    - type: file
+      key: files
+      src:
+        - ""
+      description: Second file
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+order: 2000

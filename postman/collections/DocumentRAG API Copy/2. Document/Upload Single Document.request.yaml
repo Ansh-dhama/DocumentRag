@@ -1,0 +1,34 @@
+$kind: http-request
+description: |-
+  Upload and process a single document.
+
+  **Steps in Postman:**
+  1. Go to Body → form-data
+  2. Set the key as `file`
+  3. Change the type dropdown to `File`
+  4. Click the file chooser and select your PDF/DOCX/TXT
+url: "{{base_url}}/document/upload"
+method: POST
+body:
+  type: formdata
+  content:
+    - type: file
+      key: file
+      src:
+        - ""
+      description: Select a PDF, DOCX, or TXT file to upload
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      var json = pm.response.json();
+      var docId = json && json.data && (json.data.uuid || json.data.id);
+      if (docId) {
+          pm.collectionVariables.set('document_id', docId);
+          console.log('✅ Document ID saved:', docId);
+      }
+    language: text/javascript
+order: 1000
