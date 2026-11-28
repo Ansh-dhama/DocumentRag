@@ -4,9 +4,12 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  FileText,
   RotateCcw,
   Send,
+  Sparkles,
   Upload,
+  Zap,
 } from 'lucide-react';
 import type { ChatMessage, CitationDto, DocumentResponseDto } from '../types';
 import { formatSimilarityLabel } from '../utils/format';
@@ -47,10 +50,11 @@ function SourcesDrawer({ citations }: { citations: CitationDto[] }) {
         className="sources-toggle"
         onClick={() => setOpen((prev) => !prev)}
       >
+        <FileText size={13} color="var(--accent)" />
         <span>
-          {citations.length} source chunk{citations.length === 1 ? '' : 's'}
+          {citations.length} source{citations.length === 1 ? '' : 's'}
         </span>
-        {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
       </button>
 
       {open && (
@@ -68,7 +72,7 @@ function SourcesDrawer({ citations }: { citations: CitationDto[] }) {
                   {c.chunkIndex != null && (
                     <span className="badge badge-neutral mono">#{c.chunkIndex}</span>
                   )}
-                  <span className="mono" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                  <span className="mono" style={{ color: 'var(--accent)', fontWeight: 700 }}>
                     {formatSimilarityLabel(c.similarityScore)}
                   </span>
                 </div>
@@ -128,6 +132,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="chat-container">
           {messages.length === 0 ? (
             <div className="empty-workspace">
+              <div className="empty-workspace-badge">
+                <Sparkles size={19} />
+              </div>
               <h2>
                 {selectedDoc
                   ? `Ask about ${selectedDoc.fileName}`
@@ -135,15 +142,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </h2>
               <p>
                 {indexedDocCount > 0
-                  ? 'Questions retrieve matching passages from your indexed vector store and cite their sources.'
+                  ? 'Questions retrieve matching passages from your indexed vector store and cite their exact sources.'
                   : isAuthenticated
                     ? 'Upload at least one document to start grounded Q&A, or ask a general question.'
                     : 'Sign in to upload documents and query your knowledge base.'}
               </p>
 
               {isAuthenticated && indexedDocCount === 0 && (
-                <div style={{ marginBottom: 16 }}>
-                  <button type="button" className="btn btn-secondary" onClick={onOpenUpload}>
+                <div style={{ marginBottom: 18 }}>
+                  <button type="button" className="btn btn-primary" onClick={onOpenUpload}>
                     <Upload size={14} /> Upload your first document
                   </button>
                 </div>
@@ -166,10 +173,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <div className="message-list">
               {messages.map((msg) => (
                 <div key={msg.id} className={`message-row ${msg.role}`}>
-                  <span className="message-label">
-                    {msg.role === 'user' ? 'You' : 'Assistant'}
-                  </span>
-
                   <div
                     className={`message-bubble ${msg.role} ${msg.error ? 'error' : ''}`}
                   >
@@ -181,10 +184,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </div>
 
                   {msg.role === 'assistant' && (
-                    <>
+                    <div className="message-meta-stack">
                       <div className="message-footer">
                         {msg.responseTime != null && (
-                          <span className="mono">{msg.responseTime} ms</span>
+                          <span className="response-time-chip">
+                            <Zap size={11} color="var(--accent)" />
+                            {msg.responseTime}ms
+                          </span>
                         )}
                         {!msg.error && (
                           <button
@@ -195,7 +201,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             title="Copy answer"
                             aria-label="Copy answer"
                           >
-                            {copiedId === msg.id ? <Check size={12} /> : <Copy size={12} />}
+                            {copiedId === msg.id ? <Check size={12} color="var(--success)" /> : <Copy size={12} />}
                           </button>
                         )}
                         {msg.error && msg.retryPrompt && (
@@ -214,14 +220,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       {msg.citations && msg.citations.length > 0 && (
                         <SourcesDrawer citations={msg.citations} />
                       )}
-                    </>
+                    </div>
                   )}
                 </div>
               ))}
 
               {isAsking && (
                 <div className="message-row assistant">
-                  <span className="message-label">Assistant</span>
                   <div className="message-bubble assistant pulsing" style={{ color: 'var(--ink-muted)' }}>
                     Searching context and generating answer...
                   </div>
@@ -235,6 +240,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
       </div>
 
       <div className="composer-wrap">
+        {isAsking && (
+          <div className="ai-responding-bar">
+            <span className="typing-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <span>AI is responding...</span>
+          </div>
+        )}
+
         <div className="composer-box">
           <textarea
             ref={textareaRef}
@@ -252,62 +268,68 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }
             }}
             placeholder={
-              selectedDoc
-                ? `Ask a question about ${selectedDoc.fileName}...`
-                : 'Ask a question across your documents...'
+              isAsking
+                ? 'Waiting for response...'
+                : selectedDoc
+                  ? `Ask a question about ${selectedDoc.fileName}...`
+                  : 'Ask anything across your documents...'
             }
           />
 
-          <div className="composer-footer">
-            <div className="composer-params">
-              <label>
-                Top K
-                <select
-                  value={topK}
-                  onChange={(e) => onTopKChange(Number(e.target.value))}
-                  aria-label="Top K chunks"
-                >
-                  {[3, 5, 8, 12].map((k) => (
-                    <option key={k} value={k}>
-                      {k}
-                    </option>
-                  ))}
-                </select>
-              </label>
+          <button
+            type="button"
+            className="btn btn-primary composer-send-btn"
+            disabled={!chatInput.trim() || isAsking}
+            onClick={() => {
+              onSend();
+              if (textareaRef.current) textareaRef.current.style.height = 'auto';
+            }}
+            title="Send message"
+            aria-label="Send message"
+          >
+            <Send size={15} />
+          </button>
+        </div>
 
-              <label>
-                Min score
-                <select
-                  value={minSimilarity}
-                  onChange={(e) => onMinSimilarityChange(Number(e.target.value))}
-                  aria-label="Minimum similarity threshold"
-                >
-                  <option value={0}>0.00 (All)</option>
-                  <option value={0.25}>0.25</option>
-                  <option value={0.5}>0.50</option>
-                  <option value={0.7}>0.70</option>
-                </select>
-              </label>
-            </div>
+        <div className="composer-subbar">
+          <div className="composer-params">
+            <span style={{ color: 'var(--ink-faint)' }}>
+              Enter to send · Shift+Enter for new line
+            </span>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 11, color: 'var(--ink-faint)' }}>
-                Enter to send · Shift+Enter for newline
-              </span>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ padding: '6px 12px' }}
-                disabled={!chatInput.trim() || isAsking}
-                onClick={() => {
-                  onSend();
-                  if (textareaRef.current) textareaRef.current.style.height = 'auto';
-                }}
+            <label>
+              Top K
+              <select
+                value={topK}
+                onChange={(e) => onTopKChange(Number(e.target.value))}
+                aria-label="Top K chunks"
               >
-                <Send size={13} /> Send
-              </button>
-            </div>
+                {[3, 5, 8, 12].map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              Min score
+              <select
+                value={minSimilarity}
+                onChange={(e) => onMinSimilarityChange(Number(e.target.value))}
+                aria-label="Minimum similarity threshold"
+              >
+                <option value={0}>0.00 (All)</option>
+                <option value={0.25}>0.25</option>
+                <option value={0.5}>0.50</option>
+                <option value={0.7}>0.70</option>
+              </select>
+            </label>
           </div>
+
+          <span className="mono" style={{ color: 'var(--ink-faint)' }}>
+            {messages.length} msg{messages.length === 1 ? '' : 's'}
+          </span>
         </div>
       </div>
     </div>

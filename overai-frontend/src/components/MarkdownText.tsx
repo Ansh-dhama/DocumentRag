@@ -2,7 +2,7 @@ import React from 'react';
 
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  const regex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const regex = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
@@ -16,6 +16,8 @@ function renderInline(text: string): React.ReactNode[] {
       nodes.push(<code key={key++}>{token.slice(1, -1)}</code>);
     } else if (token.startsWith('**') && token.endsWith('**')) {
       nodes.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      nodes.push(<em key={key++}>{token.slice(1, -1)}</em>);
     }
     lastIndex = regex.lastIndex;
   }
@@ -52,17 +54,17 @@ export const MarkdownText: React.FC<{ content: string }> = ({ content }) => {
             continue;
           }
 
-          const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+          const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
           if (headingMatch) {
             const level = headingMatch[1].length;
             const text = headingMatch[2];
             const style = {
-              fontSize: level === 1 ? '16px' : level === 2 ? '15px' : '14px',
-              fontWeight: 650,
-              marginTop: '4px',
+              fontSize: level === 1 ? '17px' : level === 2 ? '15.5px' : level === 3 ? '14.5px' : '14px',
+              fontWeight: 700,
+              marginTop: '6px',
             };
             blocks.push(
-              <p key={`${segIdx}-h-${i}`} style={style}>
+              <p key={`${segIdx}-h-${i}`} className="md-heading" style={style}>
                 {renderInline(text)}
               </p>
             );
@@ -70,10 +72,10 @@ export const MarkdownText: React.FC<{ content: string }> = ({ content }) => {
             continue;
           }
 
-          if (/^[-*]\s+/.test(line)) {
+          if (/^\s*[-*•]\s+/.test(line)) {
             const items: string[] = [];
-            while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
-              items.push(lines[i].replace(/^[-*]\s+/, ''));
+            while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+              items.push(lines[i].replace(/^\s*[-*•]\s+/, ''));
               i++;
             }
             blocks.push(
@@ -86,10 +88,10 @@ export const MarkdownText: React.FC<{ content: string }> = ({ content }) => {
             continue;
           }
 
-          if (/^\d+\.\s+/.test(line)) {
+          if (/^\s*\d+\.\s+/.test(line)) {
             const items: string[] = [];
-            while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
-              items.push(lines[i].replace(/^\d+\.\s+/, ''));
+            while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+              items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
               i++;
             }
             blocks.push(
@@ -106,9 +108,9 @@ export const MarkdownText: React.FC<{ content: string }> = ({ content }) => {
           while (
             i < lines.length &&
             lines[i].trim() !== '' &&
-            !/^(#{1,3})\s+/.test(lines[i]) &&
-            !/^[-*]\s+/.test(lines[i]) &&
-            !/^\d+\.\s+/.test(lines[i])
+            !/^(#{1,4})\s+/.test(lines[i]) &&
+            !/^\s*[-*•]\s+/.test(lines[i]) &&
+            !/^\s*\d+\.\s+/.test(lines[i])
           ) {
             paraLines.push(lines[i]);
             i++;

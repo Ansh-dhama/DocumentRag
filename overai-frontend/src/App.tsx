@@ -2,16 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  FileText,
   Layers,
   LogIn,
   LogOut,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
+  RotateCcw,
   Search,
+  Sparkles,
   Upload,
-  User,
+  X,
 } from 'lucide-react';
 import { deleteDocument, getAllDocuments, uploadDocument, uploadMultipleDocuments } from './api/documents';
 import { askQuestion, searchDocuments } from './api/rag';
@@ -22,10 +24,30 @@ import { DocumentsView } from './components/DocumentsView';
 import { SearchView } from './components/SearchView';
 import { Sidebar } from './components/Sidebar';
 import { UploadModal } from './components/UploadModal';
-import type { ChatMessage, DocumentResponseDto, SearchResultDto, StoredUser } from './types';
+import type { ChatMessage, ChatSession, DocumentResponseDto, SearchResultDto, StoredUser } from './types';
 import { isJwtExpired } from './utils/format';
 
 type ActiveTab = 'chat' | 'search' | 'documents';
+
+function createEmptySession(selectedDocId: string | null = null): ChatSession {
+  return {
+    id: crypto.randomUUID(),
+    title: 'New conversation',
+    selectedDocId,
+    messages: [],
+    updatedAt: Date.now(),
+  };
+}
+
+function getInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return 'U';
+  const parts = cleaned.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase();
+}
 
 function readStoredUser(): StoredUser | null {
   try {
@@ -66,13 +88,21 @@ export default function App() {
   const [docPendingDelete, setDocPendingDelete] = useState<DocumentResponseDto | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Chat state
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Chat sessions & active state
+  const [chatSessions, setChatSessions] = useState<ChatSession[]>(() => [createEmptySession()]);
+  const [activeSessionId, setActiveSessionId] = useState<string>(() => chatSessions[0].id);
   const [chatInput, setChatInput] = useState('');
   const [isAsking, setIsAsking] = useState(false);
-  const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [chatTopK, setChatTopK] = useState(5);
   const [chatMinSimilarity, setChatMinSimilarity] = useState(0);
+
+  const activeSession = useMemo(
+    () => chatSessions.find((s) => s.id === activeSessionId) ?? chatSessions[0],
+    [chatSessions, activeSessionId]
+  );
+
+  const messages = activeSession?.messages ?? [];
+  const conversationId = activeSession?.conversationId;
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -107,8 +137,9 @@ export default function App() {
     setCurrentUser(null);
     setDocuments([]);
     setSelectedDocId(null);
-    setMessages([]);
-    setConversationId(undefined);
+    const fresh = createEmptySession();
+    setChatSessions([fresh]);
+    setActiveSessionId(fresh.id);
     setSearchResults(null);
     setSearchError(null);
     showToast('Signed out.');
@@ -176,6 +207,15 @@ export default function App() {
     [documents]
   );
 
+  const updateActiveSession = useCallback(
+    (updater: (session: ChatSession) => ChatSession) => {
+      setChatSessions((prev) =>
+        prev.map((s) => (s.id === activeSession.id ? updater(s) : s))
+      );
+    },
+    [activeSession.id]
+  );
+
   const handleUploadFiles = async (files: File[]) => {
     if (!requireAuth()) return;
     setUploading(true);
@@ -225,6 +265,8 @@ export default function App() {
     if (!requireAuth()) return;
     if (!query || isAsking) return;
 
+    const targetSessionId = activeSession.id;
+
     if (appendUserMessage) {
       const userMsg: ChatMessage = {
         id: crypto.randomUUID(),
@@ -232,9 +274,27 @@ export default function App() {
         content: query,
         timestamp: new Date(),
       };
-      setMessages((prev) => [...prev, userMsg]);
+      setChatSessions((prev) =>
+        prev.map((s) =>
+          s.id === targetSessionId
+            ? {
+                ...s,
+                title: s.messages.length === 0 ? query.slice(0, 48) : s.title,
+                selectedDocId,
+                messages: [...s.messages, userMsg],
+                updatedAt: Date.now(),
+              }
+            : s
+        )
+      );
     } else if (replaceErrorId) {
-      setMessages((prev) => prev.filter((m) => m.id !== replaceErrorId));
+      setChatSessions((prev) =>
+        prev.map((s) =>
+          s.id === targetSessionId
+            ? { ...s, messages: s.messages.filter((m) => m.id !== replaceErrorId) }
+            : s
+        )
+      );
     }
 
     setIsAsking(true);
@@ -247,10 +307,6 @@ export default function App() {
         minSimilarity: chatMinSimilarity,
       });
 
-      if (res?.data?.conversationId) {
-        setConversationId(res.data.conversationId);
-      }
-
       const assistantMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -259,20 +315,42 @@ export default function App() {
         responseTime: res?.data?.responseTime,
         timestamp: new Date(),
       };
-      setMessages((prev) => [...prev, assistantMsg]);
+
+      setChatSessions((prev) =>
+        prev.map((s) =>
+          s.id === targetSessionId
+            ? {
+                ...s,
+                conversationId: res?.data?.conversationId || s.conversationId,
+                messages: [...s.messages, assistantMsg],
+                updatedAt: Date.now(),
+              }
+            : s
+        )
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to generate answer.';
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          content: msg,
-          timestamp: new Date(),
-          error: true,
-          retryPrompt: query,
-        },
-      ]);
+      setChatSessions((prev) =>
+        prev.map((s) =>
+          s.id === targetSessionId
+            ? {
+                ...s,
+                messages: [
+                  ...s.messages,
+                  {
+                    id: crypto.randomUUID(),
+                    role: 'assistant',
+                    content: msg,
+                    timestamp: new Date(),
+                    error: true,
+                    retryPrompt: query,
+                  },
+                ],
+                updatedAt: Date.now(),
+              }
+            : s
+        )
+      );
       showToast(msg, 'error');
     } finally {
       setIsAsking(false);
@@ -291,8 +369,23 @@ export default function App() {
   };
 
   const handleNewChat = () => {
-    setMessages([]);
-    setConversationId(undefined);
+    if (isAsking) return;
+    if (activeSession.messages.length === 0 && !activeSession.conversationId) {
+      return;
+    }
+    const fresh = createEmptySession(selectedDocId);
+    setChatSessions((prev) => [fresh, ...prev]);
+    setActiveSessionId(fresh.id);
+    setActiveTab('chat');
+  };
+
+  const handleSelectSession = (sessionId: string) => {
+    if (isAsking) return;
+    const found = chatSessions.find((s) => s.id === sessionId);
+    if (!found) return;
+    setActiveSessionId(found.id);
+    setSelectedDocId(found.selectedDocId);
+    setActiveTab('chat');
   };
 
   const handleSearch = async () => {
@@ -331,18 +424,20 @@ export default function App() {
         <div className="topbar-left">
           <button
             type="button"
-            className="btn-icon"
+            className="btn-icon bordered"
             onClick={() => setSidebarOpen((prev) => !prev)}
-            title={sidebarOpen ? 'Hide documents sidebar' : 'Show documents sidebar'}
-            aria-label={sidebarOpen ? 'Hide documents sidebar' : 'Show documents sidebar'}
+            title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+            aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
           >
-            {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+            {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
           </button>
 
           <div className="brand">
-            <div className="brand-mark">YD</div>
+            <div className="brand-mark">
+              <Sparkles size={15} />
+            </div>
             <span className="brand-name">YourDoc</span>
-            <span className="brand-sub">Document RAG</span>
+            <span className="brand-ai-badge">AI</span>
           </div>
         </div>
 
@@ -374,36 +469,26 @@ export default function App() {
         </nav>
 
         <div className="topbar-right">
-          {currentUser ? (
-            <>
-              <div className="user-pill" title={currentUser.email || currentUser.username}>
-                <User size={13} color="var(--accent)" />
-                <span>{currentUser.username}</span>
-              </div>
+          {selectedDoc && (
+            <div className="topbar-doc-chip" title={selectedDoc.fileName}>
+              <FileText size={13} color="var(--accent)" style={{ flexShrink: 0 }} />
+              <span>{selectedDoc.fileName}</span>
               <button
                 type="button"
-                className="btn-icon danger"
-                onClick={handleLogout}
-                title="Sign out"
-                aria-label="Sign out"
+                className="topbar-doc-chip-clear"
+                onClick={() => setSelectedDocId(null)}
+                title="Clear document filter"
+                aria-label="Clear document filter"
               >
-                <LogOut size={15} />
+                <X size={11} />
               </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setAuthModalOpen(true)}
-            >
-              <LogIn size={14} />
-              <span className="btn-label-hide-sm">Sign in</span>
-            </button>
+            </div>
           )}
 
           <button
             type="button"
             className="btn btn-primary"
+            style={{ padding: '6px 13px' }}
             onClick={() => {
               if (requireAuth()) setUploadModalOpen(true);
             }}
@@ -411,6 +496,34 @@ export default function App() {
             <Upload size={14} />
             <span className="btn-label-hide-sm">Upload</span>
           </button>
+
+          {currentUser ? (
+            <>
+              <div className="user-pill" title={currentUser.email || currentUser.username}>
+                <div className="user-avatar">{getInitials(currentUser.username)}</div>
+                <span className="btn-label-hide-sm">{currentUser.username}</span>
+              </div>
+              <button
+                type="button"
+                className="btn-icon danger bordered"
+                onClick={handleLogout}
+                title="Sign out"
+                aria-label="Sign out"
+              >
+                <LogOut size={14} />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '6px 12px' }}
+              onClick={() => setAuthModalOpen(true)}
+            >
+              <LogIn size={14} />
+              <span className="btn-label-hide-sm">Sign in</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -421,10 +534,16 @@ export default function App() {
           documents={documents}
           selectedDocId={selectedDocId}
           loadingDocs={loadingDocs}
+          chatSessions={chatSessions}
+          activeSessionId={activeSession.id}
+          onCloseSidebar={() => setSidebarOpen(false)}
           onCloseMobile={() => {
             if (window.innerWidth <= 860) setSidebarOpen(false);
           }}
-          onSelectDoc={setSelectedDocId}
+          onSelectDoc={(id) => {
+            setSelectedDocId(id);
+            updateActiveSession((s) => ({ ...s, selectedDocId: id }));
+          }}
           onRefreshDocs={() => {
             if (requireAuth()) void fetchDocs();
           }}
@@ -434,6 +553,8 @@ export default function App() {
           onRequestDelete={(doc) => {
             if (requireAuth()) setDocPendingDelete(doc);
           }}
+          onSelectSession={handleSelectSession}
+          onNewChat={handleNewChat}
         />
 
         <main className="main-pane">
@@ -453,38 +574,40 @@ export default function App() {
 
           <div className="scope-bar">
             <div className="scope-bar-left">
-              <span>Scope:</span>
-              <span className="scope-chip" title={selectedDoc?.fileName || 'All documents'}>
+              <div className="scope-icon-badge">
+                {selectedDoc ? <Sparkles size={13} /> : <Layers size={13} />}
+              </div>
+              <span className="scope-title" title={selectedDoc?.fileName || 'All documents'}>
                 {selectedDoc ? selectedDoc.fileName : 'All documents'}
+              </span>
+              <span className="badge-focused">
+                {selectedDoc ? 'Focused' : 'Workspace'}
               </span>
               {selectedDoc && selectedDoc.documentStatus !== 'INDEXED' && (
                 <span className="badge badge-failed">
                   {selectedDoc.documentStatus} — not queryable
                 </span>
               )}
-              {selectedDoc && (
+            </div>
+
+            <div className="scope-bar-right">
+              <div className={`status-pill ${isAsking ? 'streaming' : ''}`}>
+                <span className={`status-dot-live ${isAsking ? 'pulsing' : ''}`} />
+                <span>{isAsking ? 'Streaming' : 'Ready'}</span>
+              </div>
+
+              {activeTab === 'chat' && (
                 <button
                   type="button"
-                  className="btn btn-ghost"
-                  style={{ padding: '2px 7px', fontSize: 11.5 }}
-                  onClick={() => setSelectedDocId(null)}
+                  className="btn btn-secondary"
+                  style={{ padding: '4px 10px', fontSize: 12, borderRadius: 9 }}
+                  onClick={handleNewChat}
+                  disabled={isAsking || (messages.length === 0 && !conversationId)}
                 >
-                  Clear filter
+                  <RotateCcw size={12} /> New chat
                 </button>
               )}
             </div>
-
-            {activeTab === 'chat' && (messages.length > 0 || conversationId) && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ padding: '4px 10px', fontSize: 12 }}
-                onClick={handleNewChat}
-                disabled={isAsking}
-              >
-                <Plus size={13} /> New chat
-              </button>
-            )}
           </div>
 
           {activeTab === 'chat' && (
